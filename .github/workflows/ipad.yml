@@ -1,0 +1,63 @@
+name: iPad CI
+on:
+  workflow_dispatch:
+  push:
+    paths: ['ipad/**', '.github/workflows/ipad.yml']
+permissions:
+  contents: read
+jobs:
+  ipad:
+    runs-on: macos-15
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: ipad
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare Apple targets
+        run: |
+          xcodebuild -version
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          xcodegen generate
+      - name: Compile native iPad app
+        run: |
+          IPHONEOS_DEPLOYMENT_TARGET=15.0 cargo build --manifest-path core/Cargo.toml --locked --release --target aarch64-apple-ios
+          xcodebuild -quiet -project Loupe.xcodeproj -scheme Loupe -configuration Release -sdk iphoneos -arch arm64 -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Loupe.app Payload/
+          plutil -lint Payload/Loupe.app/Info.plist
+          file Payload/Loupe.app/Loupe
+          zip -qr Loupe-iPad-unsigned.ipa Payload
+          shasum -a 256 Loupe-iPad-unsigned.ipa > Loupe-iPad-unsigned.ipa.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Loupe-iPad
+          path: ipad/Loupe-iPad-unsigned.ipa*
+          if-no-files-found: error
+          retention-days: 5
+      - name: Check native viewer in iPad simulator
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for r,v in json.load(sys.stdin)["devices"].items() if "iOS" in r for d in v if "iPad" in d["name"]))')
+          xcrun simctl boot "$device"
+          IPHONEOS_DEPLOYMENT_TARGET=15.0 cargo build --manifest-path core/Cargo.toml --locked --release --target aarch64-apple-ios-sim
+          xcodebuild -quiet -project Loupe.xcodeproj -scheme Loupe -sdk iphonesimulator -configuration Release -arch arm64 -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" build/Build/Products/Release-iphonesimulator/Loupe.app
+          xcrun simctl launch "$device" online.zhengyyds.loupe.pad -verifyViewer
+          data=$(xcrun simctl get_app_container "$device" online.zhengyyds.loupe.pad data)
+          for n in {1..45}; do
+            if test -f "$data/Documents/verified"; then break; fi
+            sleep 1
+          done
+          test -f "$data/Documents/verified"
+          cat "$data/Documents/verified"
+          xcrun simctl io "$device" screenshot simulator.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iPad-Simulator
+          path: ipad/simulator.png
+          retention-days: 2

@@ -1,0 +1,288 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<style>
+:root{color-scheme:dark;--bg:#10151b;--panel:#1c242e;--line:#303c49;--muted:#a2b1c1;--mint:#72e5c2}
+*{box-sizing:border-box;user-select:none}
+body{margin:0;background:var(--bg);color:#ecf2f6;font:14px -apple-system,sans-serif;display:grid;grid-template-rows:62px minmax(0,1fr) 78px;height:100vh}
+header,footer,section,button{display:flex;align-items:center;gap:8px}
+header,footer{padding:0 20px;white-space:nowrap}
+header{border-bottom:1px solid var(--line)}footer{border-top:1px solid var(--line);justify-content:space-between}
+header img{width:33px;height:33px;border-radius:9px}b{letter-spacing:2px;font-size:18px}
+small{letter-spacing:2px;font:11px -apple-system;color:var(--muted)}
+#state{margin-left:auto;color:var(--muted);font-size:13px}
+#link{color:var(--mint);font-size:13px}
+#stats{color:var(--muted);font:12px Menlo;white-space:pre;margin:0 6px}
+main{overflow:hidden;position:relative;background:#06090d;display:grid;place-items:center}
+canvas{position:absolute;width:100%;height:100%;cursor:grab;touch-action:none}
+canvas:active{cursor:grabbing}
+button,select{border:1px solid var(--line);color:inherit;background:var(--panel);border-radius:11px;height:42px;padding:0 13px;font:14px -apple-system;cursor:pointer;white-space:nowrap}
+button{justify-content:center}
+button[hidden]{display:none}
+header button,select{height:34px;font-size:13px;padding:0 10px;border-radius:9px}
+button:hover,select:hover{background:#303c49}button:disabled{opacity:.43;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+button.on{background:#173f38;color:var(--mint);border-color:#346f62}
+#snap,#connect,#issue{background:var(--mint);color:#082920;border-color:transparent;font-weight:600;padding:0 24px}
+#snap:hover,#connect:hover{background:#a1f4dc}
+#pause.on,#hold{background:#ffe097;color:#352603}
+button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#empty{position:relative;text-align:center;line-height:1.8;color:var(--muted)}
+#empty img{width:86px;border-radius:22px}
+#empty section{justify-content:center;margin-top:24px}
+h2{color:#ecf2f6;font-size:24px;margin:12px 0 6px}
+input{accent-color:var(--mint);width:clamp(60px,11vw,210px);margin:0}
+#zoom{font:14px Menlo;width:50px;color:var(--mint)}
+i{height:22px;width:1px;background:var(--line);margin:0 7px}
+#more,#less,#rotate,#reset{width:38px;padding:0}
+#more,#less{background:none;border:0;width:25px;font-size:21px}#more:hover,#less:hover{color:var(--mint)}
+#target{position:absolute;pointer-events:none;width:52px;height:52px;transform:translate(-50%,-50%);border:2px solid #ffe089;border-radius:14px;box-shadow:0 0 3px #000;opacity:0;transition:opacity .15s}
+#hold,#notice{position:absolute;pointer-events:none;font-weight:600;border-radius:10px;padding:10px 16px}
+#hold{left:18px;top:17px}
+#notice{bottom:18px;background:#10151bef;border:1px solid var(--line)}
+dialog{background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:20px;text-align:center;width:470px;max-height:95vh;padding:22px}
+dialog button{display:inline-flex}dialog::backdrop{background:#000a}dialog h2{margin:0;font-size:20px}
+#qr svg{width:min(355px,44vh);height:auto;border-radius:10px}
+#lensHint,#pairHint{font-size:14px;line-height:1.6;color:var(--mint)}
+#expiry{color:var(--muted)}#forget{color:#ffb3a6}
+@media(max-width:1090px){small,#stats{display:none}header,footer{padding:0 12px}button{padding:0 9px}#snap{padding:0 15px}}
+@media(max-width:936px){header,footer,section,button{gap:5px}input{width:68px}#state{font-size:12px}i,header img{display:none}header button,select,button{padding:0 7px}#snap{padding:0 12px}}
+@media(max-width:840px){header b,header button svg,#lens svg,#focus svg,#light svg{display:none}header,footer{padding:0 8px}button{font-size:13px}#state{white-space:normal;text-align:center}}
+#pause.on{border-color:#ffe097}#pause.on svg{display:none}
+#exposurePanel{position:absolute;bottom:14px;right:16px;width:min(336px,90%);background:#121b24f7;border:1px solid #41505e;border-radius:16px;padding:16px;box-shadow:0 8px 32px #0007}
+#exposurePanel section{justify-content:space-between}
+#exposurePanel button{height:32px;font-size:13px;padding:0 10px}
+#exposurePanel label{display:flex;align-items:center;justify-content:space-between;margin-top:12px}
+#exposurePanel input{width:auto}#exposurePanel #ev{width:100%;margin:12px 0}
+#exposurePanel output{color:var(--mint);font-variant-numeric:tabular-nums}
+#evHint{color:var(--muted);font-size:12px;margin-top:12px}
+@media(max-width:980px){#focus svg,#light svg,#lens svg{display:none}footer button{padding:0 6px}}
+@media(max-width:810px){footer input,#reset{display:none}footer #snap{padding:0 6px}}
+</style>
+<header><img src="/logo" alt=""><b>微镜</b><small>LOUPE</small><i></i>
+<select id="route" title="已配对时优先局域网直连"><option value="auto">自动连接</option><option value="direct">扫码直连</option><option value="wifi">无线调试</option><option value="usb">仅 USB</option></select>
+<button id="pair"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h3v3h4v4 M14 20v1 M21 14h.1"/></svg>配对</button><span id="link">未连接</span><span id="state">等待连接</span><span id="stats"></span><i></i>
+<button id="voice" title="在拍摄手机上设置个人口令"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 11a7 7 0 0 0 14 0 M12 18v4"/></svg><span id="voiceLabel">手机语音</span></button><button id="album"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h7l2 2h9v13H3z M3 10h18"/></svg>相册</button></header>
+<dialog id="lensSheet"><h2>镜头模式</h2><p id="lensHint"></p>
+<button id="autoLens">自动微距</button> <button id="mainLens">主摄</button> <button id="teleLens">长焦</button> <button id="closeLens">关闭</button></dialog>
+<dialog id="pairSheet"><h2>连接拍摄手机</h2><p id="pairHint"></p><div id="qr"></div><p id="expiry"></p><button id="issue" class="on">生成配对码</button> <button id="forget">忘记设备</button> <button id="dismiss">关闭</button></dialog><main><canvas title="点按对焦 · 拖动平移 · 滚轮缩放"></canvas><div id="hold" hidden>已定格 · 空格继续</div><div id="notice" hidden></div><div id="target"></div><div id="empty"><img src="/logo" alt=""><h2>连接拍摄手机</h2>在同一局域网内，打开手机微镜的「拍摄端」扫码配对。<section><button id="connect">扫码配对</button><button id="open">用 ADB 启动</button></section></div><aside id="exposurePanel" hidden>
+<section><strong>曝光与白平衡</strong><button id="zeroEv">重置</button><button id="closeEv">完成</button></section>
+<label for="ev">曝光补偿<output id="evValue"></output></label>
+<input id="ev" type="range" step="1" value="0">
+<label>自动防反光<input type="checkbox" id="glare"></label>
+<label>曝光锁定<input type="checkbox" id="ae"></label>
+<label>白平衡锁定<input type="checkbox" id="wb"></label>
+<div id="evHint"></div></aside></main>
+<footer>
+<section><button id="reset" title="适合窗口" aria-label="适合窗口"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V4h5 M16 4h5v5 M3 15v5h5 M16 20h5v-5 M7 9h10v6H7z"/></svg></button><button id="rotate" title="顺时针旋转 90°" aria-label="旋转"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 6a9 9 0 1 1-2 9 M5 2v5h5"/></svg></button><button id="less" aria-label="缩小">−</button><input type="range" aria-label="放大倍数" min="1" max="16" step=".1" value="1"><button id="more" aria-label="放大">＋</button><span id="zoom">1.0×</span></section>
+<section><button id="lens"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0 M7 12a5 5 0 1 0 10 0a5 5 0 1 0-10 0"/></svg><span id="lensLabel">长焦微距</span></button><button id="focus"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8V3h5 M16 3h5v5 M3 16v5h5 M16 21h5v-5 M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0"/></svg>中心对焦</button><button id="exposure" disabled>曝光</button><button id="light"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></svg>补光</button></section>
+<section><button id="pause" title="空格键切换定格"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 5v14 M16 5v14"/></svg><span id="pauseLabel">定格</span></button><button id="snap" title="保存并复制图片" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h5l2-3h4l2 3h5v13H3z M8 13a4 4 0 1 0 8 0a4 4 0 1 0-8 0"/></svg>拍照</button></section></footer>
+<script>
+const $=s=>document.querySelector(s), cv=$('canvas'),ctx=cv.getContext('2d'),slider=$('footer input'),send=s=>window.ipc.postMessage(s)
+let img=null,z=1,x=0,y=0,r=2,drag=null,frozen=false,busy=false,seq=0,count=0,flags=-1,time=performance.now()
+function draw(){
+ const W=cv.clientWidth,H=cv.clientHeight,d=devicePixelRatio
+ if(cv.width!==Math.round(W*d)||cv.height!==Math.round(H*d)){cv.width=Math.round(W*d);cv.height=Math.round(H*d)}
+ ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,W,H)
+ if(!img)return
+ const a=img.naturalWidth,b=img.naturalHeight,w=r%2?b:a,h=r%2?a:b,k=Math.min(W/w,H/h)*z
+ const clamp=(v,m)=>Math.sign(v)*Math.min(Math.abs(v),Math.max(0,m/2))
+ x=clamp(x,w*k-W);y=clamp(y,h*k-H)
+ ctx.translate(W/2+x,H/2+y);ctx.rotate(r*Math.PI/2);ctx.drawImage(img,-a*k/2,-b*k/2,a*k,b*k)
+}
+function scale(n,px=0,py=0){
+ let next=Math.min(16,Math.max(1,n));x=px+(x-px)*next/z;y=py+(y-py)*next/z;z=next
+ slider.value=z;$('#zoom').textContent=z.toFixed(1)+'×';draw()
+}
+slider.oninput=()=>scale(+slider.value)
+$('#more').onclick=()=>scale(z*1.25);$('#less').onclick=()=>scale(z/1.25)
+$('#reset').onclick=()=>scale(1);$('#rotate').onclick=()=>{r=(r+1)%4;send('rotation '+r);x=y=0;draw()}
+cv.onwheel=e=>{e.preventDefault();scale(z*Math.exp(-e.deltaY*.003),e.offsetX-cv.clientWidth/2,e.offsetY-cv.clientHeight/2)}
+let down=null,clearMark
+function point(px,py){
+ if(!img||frozen||flags<0)return
+ const W=cv.clientWidth,H=cv.clientHeight,a=img.naturalWidth,b=img.naturalHeight
+ const k=Math.min(W/(r%2?b:a),H/(r%2?a:b))*z
+ const u=(px-W/2-x)/k,v=(py-H/2-y)/k
+ const i=.5+[u,v,-u,-v][r]/a,j=.5+[v,-u,-v,u][r]/b
+ if(i<0||j<0||i>1||j>1)return
+ send('point '+(Math.round(i*255)+256*Math.round(j*255)))
+ const box=$('#target').style
+ box.left=px+'px';box.top=py+'px';box.opacity=1
+ clearTimeout(clearMark);clearMark=setTimeout(()=>box.opacity=0,2900)
+}
+cv.onpointerup=e=>{
+ if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<5)point(e.offsetX,e.offsetY)
+ down=drag=null
+}
+cv.onpointerdown=e=>{down=[e.clientX,e.clientY];drag=[e.clientX-x,e.clientY-y];cv.setPointerCapture(e.pointerId)}
+cv.onpointermove=e=>{if(drag&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>=5){down[0]=Infinity;x=e.clientX-drag[0];y=e.clientY-drag[1];draw()}}
+cv.onlostpointercapture=()=>drag=null
+window.onresize=draw
+$('#open').onclick=()=>{send('start');$('#state').textContent='请检查调试授权和手机解锁状态'}
+const lenses=$('#lensSheet')
+$('#lens').onclick=()=>lenses.showModal()
+$('#closeLens').onclick=()=>lenses.close()
+for(const [id,mode] of [['#autoLens','autoLens'],['#mainLens','main'],['#teleLens','macro']]){
+ $(id).onclick=()=>{lenses.close();if(flags>=0&&!frozen)send(mode)}
+}
+$('#focus').onclick=()=>point(cv.clientWidth/2,cv.clientHeight/2);$('#light').onclick=()=>send('light')
+let timer,epoch=0,voice=false,lastFlags=null
+function toast(text,delay=3500){
+ clearTimeout(timer);$('#notice').textContent=text;$('#notice').hidden=false
+ timer=setTimeout(()=>$('#notice').hidden=true,delay)
+}
+function hold(){
+ if(!img)return
+ epoch++;busy=false
+ frozen=!frozen
+ if(frozen){
+  const still=document.createElement('canvas')
+  still.width=still.naturalWidth=img.naturalWidth;still.height=still.naturalHeight=img.naturalHeight
+  still.getContext('2d').drawImage(img,0,0)
+  img=still;$('#target').style.opacity=0;draw()
+ }else{
+  if(flags<0){img=null;draw();$('#empty').hidden=false}
+  time=performance.now();count=0
+ }
+ $('#hold').hidden=!frozen;$('#stats').textContent=''
+ statusUI()
+}
+$('#pause').onclick=hold
+window.onkeydown=e=>{if(!sheet.open&&!lenses.open&&e.code==='Space'&&!e.repeat&&!['SELECT','INPUT','BUTTON'].includes(e.target.tagName)){e.preventDefault();hold()}}
+function capture(){
+ if(!img){toast('没有可用画面');return}
+ try{
+ const a=img.naturalWidth,b=img.naturalHeight,w=r%2?b:a,h=r%2?a:b
+ const W=cv.clientWidth,H=cv.clientHeight,k=Math.min(W/w,H/h)*z
+ const c=document.createElement('canvas')
+ c.width=Math.min(w,Math.round(W/k));c.height=Math.min(h,Math.round(H/k))
+ const t=c.getContext('2d')
+ t.translate(c.width/2+x/k,c.height/2+y/k);t.rotate(r*Math.PI/2)
+ t.drawImage(img,-a/2,-b/2)
+ send('save '+c.toDataURL('image/jpeg',.96).split(',')[1])
+ }catch(e){toast('无法读取画面，请重新连接');send('stats capture error '+e.name)}
+}
+$('#snap').onclick=capture
+$('#album').onclick=()=>send('album')
+let expiryTimer,forgetArmed=false,shotPending=false
+const sheet=$('#pairSheet')
+function closePair(){clearInterval(expiryTimer);$('#qr').innerHTML='';$('#expiry').textContent='';send('cancel');sheet.close()}
+$('#dismiss').onclick=closePair
+sheet.oncancel=e=>{e.preventDefault();closePair()}
+$('#pair').onclick=()=>{forgetArmed=false;$('#forget').textContent='忘记设备';sheet.showModal();send('paired')}
+$('#connect').onclick=$('#pair').onclick
+$('#issue').onclick=()=>send('invite')
+$('#forget').onclick=()=>{if(!forgetArmed){forgetArmed=true;$('#forget').textContent='确认断开并忘记';return}send('forget');closePair()}
+window.pairCode=svg=>{
+ if(!sheet.open){send('cancel');return}
+ $('#qr').innerHTML=svg;$('#pairHint').textContent='手机选「拍摄端」→「配对」→「扫描显示端二维码」'
+ $('#issue').textContent='刷新配对码'
+ const deadline=Date.now()+600000;clearInterval(expiryTimer)
+ const countdown=()=>{send('checkPort');let n=Math.ceil((deadline-Date.now())/1000);$('#expiry').textContent='一次有效 · 剩余 '+n+' 秒 · 关闭即撤销';if(n<=0){closePair();toast('配对码已过期')}}
+ countdown();expiryTimer=setInterval(countdown,1000)
+}
+$('#voice').onclick=()=>{send(voice?'voiceOff':'voiceOn');if(!voice)toast('请允许手机使用麦克风，说出个人口令或默认的「我要拍照」')}
+window.action=n=>{
+ if(n===17){capture();return}
+ if(n>=20&&n<=23){toast(['已保存到相册，图片已复制','保存与复制失败，请检查权限','已保存到相册，复制失败','图片已复制，文件保存失败'][n-20]);return}
+ if(n===31)toast('已清除扫码配对，ADB 连接另行管理')
+ if(n===35)$('#pairHint').textContent='端口不可用，请关闭重复运行的微镜再试'
+ if(n===32)$('#pairHint').textContent='没有可用局域网，请检查网络和权限'
+ if(n===33||n===34||n===36){
+  $('#forget').hidden=n===34;$('#issue').hidden=n===33
+  $('#issue').textContent=n===36?'重新生成配对码':'生成配对码'
+  $('#pairHint').textContent=n===33?'正在接收手机画面。可在手机上继续添加其他显示端。':n===36?'正在等待手机重连。重新扫码成功后才会替换本机的配对记录。':'同一局域网加密直连 · 无需 USB 调试'
+  if(n===34)send('invite')
+ }
+}
+let settings=0,unit=0,awaiting=-1,deadline=0,editing=false
+const ev=$('#ev'),ae=$('#ae'),wb=$('#wb'),glare=$('#glare'),panel=$('#exposurePanel')
+const formatEv=n=>(n*unit/1000).toFixed(2)+' EV'
+function exposureUI(){
+ const available=flags>=0&&settings!==0&&!frozen
+ $('#exposure').disabled=!available
+ if(!available){panel.hidden=true;editing=false;awaiting=-1}
+ $('#exposure').classList.toggle('on',available&&(settings&511)!==31)
+ if(!available||editing)return
+ if(awaiting>=0&&awaiting!==(settings&511)&&performance.now()<deadline)return
+ awaiting=-1
+ ev.min=-((settings>>11)&31);ev.max=(settings>>16)&31
+ ev.value=(settings&63)-31
+ ae.checked=!!(settings&64);wb.checked=!!(settings&128);glare.checked=!!(settings&256)
+ ae.disabled=!(settings&512);wb.disabled=!(settings&1024)
+ updateExposureLabels()
+}
+function updateExposureLabels(){
+ ev.disabled=ae.checked||+ev.min===+ev.max
+ glare.disabled=ae.checked||+ev.min===0
+ $('#evValue').textContent=formatEv(+ev.value)
+ $('#evHint').textContent='当前补偿 '+formatEv(((settings>>21)&63)-31)+(glare.checked?(ae.checked?' · 防反光已暂停':' · 自动保护高光'):'')
+}
+function submitExposure(){
+ editing=false
+ if(flags<0||!settings||frozen)return
+ awaiting=(+ev.value+31)|(ae.checked?64:0)|(wb.checked?128:0)|(glare.checked?256:0)
+ deadline=performance.now()+1200
+ updateExposureLabels()
+ send('exposure '+awaiting)
+}
+$('#exposure').onclick=()=>{panel.hidden=!panel.hidden}
+$('#closeEv').onclick=()=>{panel.hidden=true}
+$('#zeroEv').onclick=()=>{ev.value=0;ae.checked=wb.checked=glare.checked=false;submitExposure()}
+ev.oninput=()=>{editing=true;updateExposureLabels()}
+ev.onpointercancel=()=>{editing=false;exposureUI()}
+ev.onchange=ae.onchange=wb.onchange=glare.onchange=submitExposure
+function statusUI(){
+ exposureUI()
+ voice=flags>=0&&!!(flags&1024)
+ $('#voice').disabled=flags<0;$('#voice').classList.toggle('on',voice)
+ $('#voiceLabel').textContent=voice?'语音已开':'手机语音'
+
+ $('#lens').disabled=flags<0||!(flags&128)||frozen
+ const auto=flags>=0&&!!(flags&4096),tele=flags>=0&&!!(flags&16)
+ const supported=flags>=0&&!!(flags&128)&&(!(flags&512)||!!(flags&8192))
+ $('#lens').classList.toggle('on',auto||tele)
+ $('#lensLabel').textContent=auto?'自动微距':tele?'长焦模式':flags>=0&&!(flags&128)?'仅主摄':'镜头模式'
+ $('#autoLens').disabled=!supported
+ $('#autoLens').classList.toggle('on',auto)
+ $('#mainLens').classList.toggle('on',!auto&&!tele)
+ $('#teleLens').classList.toggle('on',!auto&&tele)
+ $('#lensHint').textContent=supported?'靠近时尝试切到长焦，远离或持续失焦时恢复主摄。':'手机未提供可靠的近摄参数，可手动选择镜头。'
+ if(lenses.open&&$('#lens').disabled)lenses.close()
+ $('#target').style.borderColor=flags&8?'#71ffbb':flags&64?'#ff864c':'#ffe089'
+ $('#state').textContent=flags<0?'等待手机连接':frozen?'已定格':flags&64?'未合焦':flags&8?'对焦成功':flags&1?'连续自动对焦':'实时'
+ if(flags>=0)$('#state').textContent=(flags&32?'长焦':flags&16?'变焦 · 未确认长焦':'主摄')+'  ·  '+$('#state').textContent
+ $('#light').classList.toggle('on',flags>=0&&!!(flags&4))
+ $('#focus').disabled=flags<0||frozen;$('#light').disabled=flags<0||!(flags&2)
+ $('#snap').disabled=!img;$('#pause').disabled=!img;$('#pause').classList.toggle('on',frozen);const label=frozen?'继续':'定格';if($('#pauseLabel').textContent!==label)$('#pauseLabel').textContent=label
+}
+$('#route').onchange=()=>{lastFlags=null;send($('#route').value);$('#link').textContent='切换中'}
+window.tick=(f,meta=0,step=0)=>{
+ const changed=meta!==settings||unit!==step
+ settings=meta;unit=step
+ if(lastFlags===f&&(changed||awaiting>=0))exposureUI()
+ if(lastFlags!==f){
+ $('#route').disabled=f>=0&&!!(f&512)
+ $('#link').textContent=f<0?'未连接':f&512?(f&16384?'直连 · H.264':'直连'):f&256?'Wi-Fi':'USB'
+ }
+ if(f>=0&&(f&512)&&sheet.open&&$('#qr').innerHTML){closePair();toast('拍摄手机已连接')}
+ if(f>=0&&(f&2048)){if(frozen)capture();else shotPending=true}
+
+
+ flags=f;if(lastFlags!==f){lastFlags=f;statusUI()}
+ if(f<0){shotPending=false;if(frozen)return;epoch++;busy=false;img=null;draw();statusUI();$('#empty').hidden=false;$('#stats').textContent='';count=0;time=performance.now();return}
+ if(busy||frozen)return
+ busy=true;const pic=new Image(),ticket=epoch
+ pic.onload=()=>{
+ if(ticket!==epoch)return;busy=false;if(frozen||flags<0)return
+ const first=!img;img=pic;if(first)statusUI();if(shotPending){shotPending=false;capture()}$('#empty').hidden=true;draw();count++
+ let t=performance.now()
+ if(t-time>=1000){
+ let s=pic.naturalWidth+' × '+pic.naturalHeight+'   '+Math.round(count*1000/(t-time))+' FPS'
+ $('#stats').textContent=s;send('stats '+s+' link='+(flags&512?'lan':flags&256?'wifi':'usb')+' flags='+flags+' canvas='+cv.width+'x'+cv.height);time=t;count=0
+ }
+ }
+ pic.onerror=()=>{if(ticket!==epoch)return;busy=false;send('stats decode failed')};pic.src='/frame?n='+(++seq)
+}
+send('rotation '+r)
+statusUI()
+</script>

@@ -1,0 +1,7 @@
+core/target/
+build/
+*.xcodeproj/
+Payload/
+*.ipa
+*.mobileprovision
+*.p12
