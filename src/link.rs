@@ -4,19 +4,47 @@ pub const WIFI: i32 = 256;
 pub const AUTO: u32 = 0;
 pub const WIRELESS: u32 = 1;
 pub const USB: u32 = 2;
-fn home() -> PathBuf {
-    PathBuf::from(std::env::var_os("HOME").unwrap())
-}
 fn binding() -> PathBuf {
-    home().join("Library/Application Support/dev.cat.loupe/phone")
+    crate::app_data_dir().join("phone")
+}
+fn adb_program() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(sdk) = std::env::var_os("ANDROID_HOME")
+            .or_else(|| std::env::var_os("ANDROID_SDK_ROOT"))
+            .map(PathBuf::from)
+        {
+            let p = sdk.join("platform-tools").join("adb.exe");
+            if p.is_file() {
+                return p;
+            }
+        }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+            let p = local.join("Android/Sdk/platform-tools/adb.exe");
+            if p.is_file() {
+                return p;
+            }
+        }
+        PathBuf::from("adb.exe")
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        PathBuf::from(std::env::var_os("HOME").unwrap())
+            .join("Library/Android/sdk/platform-tools/adb")
+    }
 }
 fn adb(args: &[&str]) -> io::Result<String> {
-    let mut child = Command::new(home().join("Library/Android/sdk/platform-tools/adb"))
-        .args(args)
+    let mut cmd = Command::new(adb_program());
+    cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
+        .stderr(Stdio::null());
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let mut child = cmd.spawn()?;
     let time = Instant::now();
     while child.try_wait()?.is_none() {
         if time.elapsed() > Duration::from_secs(3) {

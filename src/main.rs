@@ -1,9 +1,11 @@
+#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 mod lan;
 mod mcp;
 mod photo;
 use std::{
     io::{self, Read, Write},
     net::TcpStream,
+    path::PathBuf,
     process::Command,
     sync::{
         atomic::{AtomicI32, AtomicU32, Ordering::*},
@@ -12,6 +14,33 @@ use std::{
     thread,
     time::Duration,
 };
+
+pub(crate) fn app_data_dir() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(base) = std::env::var_os("APPDATA") {
+            return PathBuf::from(base).join("dev.cat.loupe");
+        }
+        if let Some(home) = std::env::var_os("USERPROFILE") {
+            return PathBuf::from(home).join("AppData/Roaming/dev.cat.loupe");
+        }
+        PathBuf::from(".").join("dev.cat.loupe")
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        PathBuf::from(std::env::var_os("HOME").unwrap())
+            .join("Library/Application Support/dev.cat.loupe")
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn window_icon() -> Option<tao::window::Icon> {
+    let img = image::load_from_memory(include_bytes!("../phone/res/drawable-nodpi/loupe.png"))
+        .ok()?
+        .into_rgba8();
+    let (w, h) = img.dimensions();
+    tao::window::Icon::from_rgba(img.into_raw(), w, h).ok()
+}
 use tao::{
     dpi::LogicalSize,
     event::{Event, WindowEvent},
@@ -95,12 +124,16 @@ fn main() {
     }
     let el = EventLoopBuilder::<i32>::with_user_event().build();
     let _ = photo::EVENTS.set(el.create_proxy());
-    let win = WindowBuilder::new()
+    #[allow(unused_mut)]
+    let mut wb = WindowBuilder::new()
         .with_title("微镜  ·  Loupe")
         .with_inner_size(LogicalSize::new(1140., 756.))
-        .with_min_inner_size(LogicalSize::new(740., 510.))
-        .build(&el)
-        .unwrap();
+        .with_min_inner_size(LogicalSize::new(740., 510.));
+    #[cfg(target_os = "windows")]
+    if let Some(icon) = window_icon() {
+        wb = wb.with_window_icon(Some(icon));
+    }
+    let win = wb.build(&el).unwrap();
     let frame = Arc::new(Mutex::new(Vec::new()));
     let cmd = Arc::new(AtomicU32::new(1));
     let state = Arc::new(AtomicI32::new(-1));
@@ -108,11 +141,8 @@ fn main() {
     let (slot, c, proxy) = (frame.clone(), cmd.clone(), el.create_proxy());
     let mode = Arc::new(AtomicU32::new(AUTO));
     let route = mode.clone();
-    let hub = lan::Hub::new(
-        std::path::PathBuf::from(std::env::var_os("HOME").unwrap())
-            .join("Library/Application Support/dev.cat.loupe"),
-        false,
-    );
+    let data_dir = app_data_dir();
+    let hub = lan::Hub::new(data_dir.clone(), false);
     let receiver = hub.clone();
     let ui = el.create_proxy();
     let qr = Arc::new(Mutex::new(String::new()));
@@ -223,7 +253,13 @@ fn main() {
     let mut handle = Some(worker);
     let ctrl = cmd.clone();
     let preview = frame.clone();
-    let view = WebViewBuilder::new()
+    #[cfg(target_os = "windows")]
+    let mut web_context = wry::WebContext::new(Some(data_dir.join("webview2")));
+    #[cfg(target_os = "windows")]
+    let webview_builder = WebViewBuilder::new_with_web_context(&mut web_context);
+    #[cfg(not(target_os = "windows"))]
+    let webview_builder = WebViewBuilder::new();
+    let view = webview_builder
         .with_custom_protocol("loupe".into(), move |_, req| {
             let (mime, data) = if req.uri().path() == "/frame" {
                 ("image/jpeg", frame.lock().unwrap().clone())
@@ -409,6 +445,7 @@ fn exposure_metadata_survives_adb_framing() {
     assert_eq!(exposure_meta(&[255, 216, 255, 217]), (0, 0));
 }
 
+#[cfg(target_vendor = "apple")]
 #[test]
 #[ignore = "requires synthetic sample from Android PowerCheck"]
 fn android_avc_sample() {

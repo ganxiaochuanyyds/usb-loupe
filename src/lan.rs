@@ -4,7 +4,6 @@ use std::{
     fs,
     io::{self, Read, Write},
     net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicU32, Ordering::*},
@@ -41,15 +40,44 @@ fn parse(k: &str) -> Option<Key> {
 fn persist(path: &Path, data: &str) -> io::Result<()> {
     fs::create_dir_all(path.parent().unwrap())?;
     let tmp = path.with_extension("part");
-    let mut file = fs::OpenOptions::new()
-        .mode(0o600)
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(&tmp)?;
+    let mut opts = fs::OpenOptions::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.write(true).create(true).truncate(true).open(&tmp)?;
     file.write_all(data.as_bytes())?;
     file.sync_all()?;
     fs::rename(tmp, path)
+}
+
+#[cfg(unix)]
+fn socket_readable(stream: &TcpStream) -> io::Result<bool> {
+    use std::os::fd::AsRawFd;
+    let mut fd = libc::pollfd {
+        fd: stream.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let ready = unsafe { libc::poll(&mut fd, 1, 0) };
+    if ready < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(ready > 0)
+}
+
+#[cfg(windows)]
+fn socket_readable(stream: &TcpStream) -> io::Result<bool> {
+    stream.set_nonblocking(true)?;
+    let mut probe = [0u8; 1];
+    let res = stream.peek(&mut probe);
+    let _ = stream.set_nonblocking(false);
+    match res {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 fn ips() -> Vec<Ipv4Addr> {
     let mut list = vec![];
@@ -647,7 +675,6 @@ impl Hub {
         Ok((pipe, next))
     }
     fn push(&self, id: u32, mut pipe: Pipe) -> Result<()> {
-        use std::os::fd::AsRawFd;
         // Read controls as soon as they arrive. Limit in-flight frames and
         // keep only the latest unsent camera frame when the path is slow.
         let mut pending = 0;
@@ -655,16 +682,8 @@ impl Hub {
         let mut last = Instant::now();
 
         while !self.end.load(SeqCst) && self.live.load(SeqCst) {
-            let mut fd = libc::pollfd {
-                fd: pipe.0.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            let ready = unsafe { libc::poll(&mut fd, 1, 0) };
-            if ready < 0 {
-                return Err(io::Error::last_os_error().into());
-            }
-            if pending > 0 && (ready > 0 || pending >= 7 || last.elapsed() > Duration::from_secs(2))
+            let ready = socket_readable(&pipe.0)?;
+            if pending > 0 && (ready || pending >= 7 || last.elapsed() > Duration::from_secs(2))
             {
                 let c = u32::from_le_bytes(pipe.recv(4)?[..].try_into()?);
                 let avc = c & (1 << 24) != 0;
@@ -690,7 +709,7 @@ impl Hub {
                 last = Instant::now();
                 continue;
             }
-            if pending == 0 && ready > 0 {
+            if pending == 0 && ready {
                 return Err("unexpected data or closed".into());
             }
             let msg = {

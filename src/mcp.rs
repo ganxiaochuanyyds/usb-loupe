@@ -6,10 +6,6 @@ use serde_json::{json, Value};
 use std::{
     fs,
     io::{BufRead, BufReader},
-    os::unix::{
-        fs::DirBuilderExt,
-        net::{UnixListener, UnixStream},
-    },
     path::PathBuf,
 };
 // Clockwise quarter turns, initialized to the same default as the viewer.
@@ -44,8 +40,16 @@ fn camera_point(x: f64, y: f64, turns: u32) -> (f64, f64) {
         _ => (x, y),
     }
 }
+#[cfg(unix)]
 fn path() -> PathBuf {
     PathBuf::from(std::env::var_os("HOME").unwrap()).join("Library/Caches/dev.cat.loupe/mcp.sock")
+}
+#[cfg(windows)]
+fn path() -> PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(crate::app_data_dir);
+    base.join("dev.cat.loupe").join("mcp.addr")
 }
 pub struct Server(PathBuf);
 impl Drop for Server {
@@ -53,9 +57,90 @@ impl Drop for Server {
         let _ = fs::remove_file(&self.0);
     }
 }
+fn serve_client<S: Read + Write>(
+    stream: S,
+    frame: Frame,
+    cmd: Arc<AtomicU32>,
+    flags: Arc<AtomicI32>,
+) {
+    let mut reader = BufReader::new(stream);
+    loop {
+        let mut buf = String::new();
+        if !matches!(
+            reader.by_ref().take(65537).read_line(&mut buf),
+            Ok(1..=65536)
+        ) {
+            break;
+        }
+        let Ok(q) = serde_json::from_str::<Value>(&buf) else {
+            continue;
+        };
+        let Some(id) = q.get("id") else { continue };
+        let result = match q["method"].as_str().unwrap_or_default() {
+            "initialize" => {
+                let v = match q["params"]["protocolVersion"].as_str() {
+                    Some(v @ ("2024-11-05" | "2025-03-26" | "2025-06-18" | "2025-11-25")) => v,
+                    _ => "2025-06-18",
+                };
+                json!({"protocolVersion":v,"capabilities":{"tools":{}},"serverInfo":{"name":"loupe","version":env!("CARGO_PKG_VERSION")}})
+            }
+            "ping" => json!({}),
+            "tools/list" => json!({"tools":tools()}),
+            "tools/call" => call(&q["params"], &frame, &cmd, flags.load(SeqCst)),
+            _ => {
+                if writeln!(
+                    reader.get_mut(),
+                    "{}",
+                    json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Method not found"}})
+                )
+                .is_err()
+                {
+                    break;
+                }
+                continue;
+            }
+        };
+        if writeln!(
+            reader.get_mut(),
+            "{}",
+            json!({"jsonrpc":"2.0","id":id,"result":result})
+        )
+        .is_err()
+        {
+            break;
+        }
+    }
+}
+#[cfg(unix)]
 pub fn bridge() -> io::Result<()> {
+    use std::os::unix::net::UnixStream;
     let mut conn = UnixStream::connect(path())
-        .map_err(|_| io::Error::other("请先打开 Mac 微镜，再重新连接 MCP"))?;
+        .map_err(|_| io::Error::other("请先打开微镜，再重新连接 MCP"))?;
+    let mut write = conn.try_clone()?;
+    thread::spawn(move || {
+        let _ = io::copy(&mut io::stdin().lock(), &mut write);
+        let _ = write.shutdown(std::net::Shutdown::Write);
+    });
+    io::copy(&mut conn, &mut io::stdout().lock())?;
+    Ok(())
+}
+#[cfg(windows)]
+pub fn bridge() -> io::Result<()> {
+    let text = fs::read_to_string(path())
+        .map_err(|_| io::Error::other("请先打开微镜，再重新连接 MCP"))?;
+    let mut parts = text.split_whitespace();
+    let port: u16 = parts
+        .next()
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| io::Error::other("请先打开微镜，再重新连接 MCP"))?;
+    let token = parts
+        .next()
+        .ok_or_else(|| io::Error::other("请先打开微镜，再重新连接 MCP"))?;
+    let mut conn = TcpStream::connect(("127.0.0.1", port))
+        .map_err(|_| io::Error::other("请先打开微镜，再重新连接 MCP"))?;
+    let _ = conn.set_nodelay(true);
+    writeln!(conn, "AUTH {token}")?;
+    conn.flush()?;
     let mut write = conn.try_clone()?;
     thread::spawn(move || {
         let _ = io::copy(&mut io::stdin().lock(), &mut write);
@@ -65,7 +150,12 @@ pub fn bridge() -> io::Result<()> {
     Ok(())
 }
 type Frame = Arc<Mutex<Vec<u8>>>;
+#[cfg(unix)]
 pub fn serve(frame: Frame, cmd: Arc<AtomicU32>, flags: Arc<AtomicI32>) -> io::Result<Server> {
+    use std::os::unix::{
+        fs::DirBuilderExt,
+        net::{UnixListener, UnixStream},
+    };
     let p = path();
     fs::DirBuilder::new()
         .recursive(true)
@@ -81,48 +171,48 @@ pub fn serve(frame: Frame, cmd: Arc<AtomicU32>, flags: Arc<AtomicI32>) -> io::Re
     thread::spawn(move || {
         for s in l.incoming().flatten() {
             let (frame, cmd, flags) = (frame.clone(), cmd.clone(), flags.clone());
+            thread::spawn(move || serve_client(s, frame, cmd, flags));
+        }
+    });
+    Ok(Server(p))
+}
+#[cfg(windows)]
+pub fn serve(frame: Frame, cmd: Arc<AtomicU32>, flags: Arc<AtomicI32>) -> io::Result<Server> {
+    use std::net::TcpListener;
+    let p = path();
+    fs::create_dir_all(p.parent().unwrap())?;
+    if let Ok(old) = fs::read_to_string(&p) {
+        if let Some(port) = old.split_whitespace().next().and_then(|s| s.parse::<u16>().ok()) {
+            if TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(200)).is_ok() {
+                return Err(io::Error::other("微镜已运行"));
+            }
+        }
+        let _ = fs::remove_file(&p);
+    }
+    let l = TcpListener::bind(("127.0.0.1", 0))?;
+    let port = l.local_addr()?.port();
+    let mut raw = [0u8; 16];
+    getrandom::getrandom(&mut raw).map_err(|_| io::Error::other("OS randomness"))?;
+    let token: String = raw.iter().map(|b| format!("{b:02x}")).collect();
+    fs::write(&p, format!("{port} {token}\n"))?;
+    let expected = format!("AUTH {token}");
+    thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            let (frame, cmd, flags, expected) =
+                (frame.clone(), cmd.clone(), flags.clone(), expected.clone());
             thread::spawn(move || {
+                let _ = s.set_nodelay(true);
+                let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
                 let mut reader = BufReader::new(s);
-                loop {
-                    let mut buf = String::new();
-                    if !matches!(
-                        reader.by_ref().take(65537).read_line(&mut buf),
-                        Ok(1..=65536)
-                    ) {
-                        break;
-                    }
-                    let Ok(q) = serde_json::from_str::<Value>(&buf) else {
-                        continue;
-                    };
-                    let Some(id) = q.get("id") else { continue };
-                    let result = match q["method"].as_str().unwrap_or_default() {
-                        "initialize" => {
-                            let v = match q["params"]["protocolVersion"].as_str() {
-                                Some(
-                                    v @ ("2024-11-05" | "2025-03-26" | "2025-06-18" | "2025-11-25"),
-                                ) => v,
-                                _ => "2025-06-18",
-                            };
-                            json!({"protocolVersion":v,"capabilities":{"tools":{}},"serverInfo":{"name":"loupe","version":env!("CARGO_PKG_VERSION")}})
-                        }
-                        "ping" => json!({}),
-                        "tools/list" => json!({"tools":tools()}),
-                        "tools/call" => call(&q["params"], &frame, &cmd, flags.load(SeqCst)),
-                        _ => {
-                            if writeln!(reader.get_mut(),"{}",json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Method not found"}})).is_err(){break}
-                            continue;
-                        }
-                    };
-                    if writeln!(
-                        reader.get_mut(),
-                        "{}",
-                        json!({"jsonrpc":"2.0","id":id,"result":result})
-                    )
-                    .is_err()
-                    {
-                        break;
-                    }
+                let mut auth = String::new();
+                if !matches!(reader.by_ref().take(256).read_line(&mut auth), Ok(1..=255))
+                    || auth.trim_end_matches(['\r', '\n']) != expected
+                {
+                    return;
                 }
+                let s = reader.into_inner();
+                let _ = s.set_read_timeout(None);
+                serve_client(s, frame, cmd, flags);
             });
         }
     });
