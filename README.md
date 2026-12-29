@@ -63,6 +63,15 @@ adb -d install -r out/Loupe.apk
 
 本仓库为微镜开源源码，支持自行编译 macOS、Android 与 iPad 版本。如需直接下载签名打包好的安装包，请访问 [微镜官网](https://weijing.zhengyyds.online/)。
 
+## 开源协议
+
+本项目采用 **GNU General Public License v3.0 (GPL-3.0)** 开源协议，详见 [LICENSE](LICENSE)。
+
+- **开源与自由**：你可以自由运行、研究、修改、自编译和分发本软件。
+- **强传染性 (Copyleft)**：如果你修改了本软件并对外分发，必须在 GPL-3.0 协议下公开你的全部修改源码。
+- **禁止闭源倒卖**：严禁将本软件或其衍生作品闭源打包销售。
+- **贡献说明**：向本仓库提交 Pull Request 即表示你同意作者将其同时合入开源版与官方预编译发行版。
+
 ## ORCA 和验证
 
 Mac 0.7.1 起，loupe_frame 返回与 Mac 当前旋转方向一致的实时全幅 JPEG，默认旋转 180°。窗口定格、缩放和平移不影响实时取帧。loupe_status 的 rotationDegrees 表示顺时针旋转角度。loupe_focus 的归一化坐标直接对应这张图片，左上角 (0,0)，右下角 (1,1)。改变方向后请重新取帧。一机多屏需要安卓拍摄端 0.8 或更新版本。
