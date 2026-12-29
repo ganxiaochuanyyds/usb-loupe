@@ -1,6 +1,21 @@
 use std::{env, path::PathBuf, process::Command};
+
 fn main() {
     let target = env::var("TARGET").unwrap();
+    if target.contains("-windows-") {
+        #[cfg(windows)]
+        {
+            if env::var("CARGO_PKG_NAME").unwrap_or_default() == "loupe" {
+                let mut res = winresource::WindowsResource::new();
+                res.set_icon("Loupe.ico");
+                res.set("ProductName", "微镜 Loupe");
+                res.set("FileDescription", "微镜 · 无线微距放大镜");
+                res.compile().expect("embed Windows icon and version metadata");
+                println!("cargo:rerun-if-changed=Loupe.ico");
+            }
+        }
+        return;
+    }
     if !target.contains("-apple-") {
         return;
     }

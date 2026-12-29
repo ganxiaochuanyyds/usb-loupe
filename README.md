@@ -23,14 +23,14 @@
 | --- | --- | --- | --- |
 | **Android 9+** | 拍摄端 / 显示端 | ✅ 已支持 | 同一个 APK，支持手机、平板与安卓电视（保存相册需 Android 10+） |
 | **macOS (Apple Silicon)** | 显示端 + MCP 服务 | ✅ 已支持 | Rust + Wry 原生窗口，内置本地 MCP 服务 |
-| **Windows 10/11 (x64)** | 显示端 + MCP 服务 | ✅ 已支持 | Rust + WebView2 便携版，扫码直连、剪贴板拍照与本地 MCP |
+| **Windows 10/11 (x64)** | 显示端 + MCP 服务 | ✅ 已支持 | 标准安装程序（Setup.exe），扫码直连、剪贴板拍照与本地 MCP |
 | **iPadOS 15+** | 原生显示端 | ✅ 已支持 | SwiftUI + Rust 核心 + VideoToolbox H.264 硬件解码 |
 
 ## 获取方式：官方预编译包 vs 自行编译
 
 | 方式 | 入口 | 说明 |
 | --- | --- | --- |
-| **官方预编译包** | [微镜官网下载](https://weijing.zhengyyds.online/download/) | 已打包好的 Android APK、macOS DMG、Windows ZIP、iPad IPA，开箱即用；欢迎在 [爱发电](https://ifdian.net/a/catByCat) 支持我们 |
+| **官方预编译包** | [微镜官网下载](https://weijing.zhengyyds.online/download/) | 已打包好的 Android APK、macOS DMG、Windows 安装程序（Setup.exe）、iPad IPA，开箱即用；欢迎在 [爱发电](https://ifdian.net/a/catByCat) 支持我们 |
 | **源码自行编译** | 本仓库（`main` 分支） | 完整开源源码，按照下方说明自行构建即可免费使用，无任何限制 |
 
 ---
@@ -78,7 +78,7 @@
 ### 环境要求
 
 - **macOS**：macOS + Xcode 命令行工具 + Rust stable
-- **Windows**：Windows 10/11 + Visual Studio C++ Build Tools + Rust stable（运行 `.\win.ps1` 一键输出便携 ZIP 与 `.sha256`）
+- **Windows**：Windows 10/11 + Visual Studio C++ Build Tools + Rust stable + Inno Setup 6（运行 `.\win.ps1` 一键编译并打包 `Setup.exe` 与 `.sha256`）
 - **Android**：JDK 17 + Android SDK (`platforms;android-35`、`build-tools;35.0.0`、`ndk;27.2.12479018`) + Rust Android targets
 - **iPad**：macOS + Xcode + `xcodegen` + Rust iOS targets（详见 [ipad/README.md](ipad/README.md)）
 
