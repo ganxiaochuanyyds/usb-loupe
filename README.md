@@ -1,67 +1,129 @@
-# 微镜 · Loupe 0.8.1
+# 微镜 · Loupe
 
-安卓手机充当微距相机，Mac、iPad 和安卓显示端可同时接收实时画面。Rust 负责局域网加密传输、ADB 链路、图像转换和 Mac 主程序。安卓使用 Java 接入 Camera2、麦克风和系统剪贴板，Mac 使用 Wry 与 AppKit。
+把闲置或手边的安卓手机变成无线微距放大镜，扫码直连 Mac、iPad、安卓平板/手机与客厅大电视看清微小细节；内置本地 **MCP（Model Context Protocol）** 服务，让 AI 助手直接读取实时画面、指定对焦、切换镜头并控制补光灯。
 
-## 使用
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-2ea043.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/Version-0.8.1-0ea5e9.svg)](CHANGELOG.md)
+[![Website](https://img.shields.io/badge/%E5%AE%98%E7%BD%91-weijing.zhengyyds.online-14b8a6.svg)](https://weijing.zhengyyds.online/)
+[![Support](https://img.shields.io/badge/%E6%94%AF%E6%8C%81%E6%88%91%E4%BB%AC-%E7%88%B1%E5%8F%91%E7%94%B5-946ce6.svg)](https://ifdian.net/a/catByCat)
 
-1. 所有设备加入同一局域网。Mac 点击「配对」，或在第二台安卓设备选择「显示端」。手机选择「拍摄端 → 配对 → 扫描显示端二维码」，核对后确认。首次邀请有效期 10 分钟，使用一次后失效。
-2. 拍摄端 0.8 起可逐台扫描添加，最多记住 8 台显示端。保持拍摄端在前台，已配对设备上线后各自重连。手机「配对」列表显示地址和状态，点一台即可单独移除。扫描期间其他屏幕暂时显示黑帧，避免泄露配对码。扫码直连使用 TCP 42876。仅对已配对且属于本地 Wi-Fi 子网的显示端优先使用 Wi-Fi 接口，保留系统 VPN。多屏使用扫码直连。Mac 的 USB 或无线 ADB 仍是独立的单屏模式。
-3. 任意已连接显示端均可控制同一个相机，冲突时以最后收到的指令为准。定格、旋转和缩放只影响当前显示端。手机语音快门会通知所有在线显示端。点按画面对焦。长焦能力取决于手机开放的镜头。Mac 滚轮缩放、拖动平移、空格定格或继续，默认旋转 180°。定格期间手机继续采集。
-4. 开启手机语音，授予拍摄手机麦克风权限。默认说「我要拍照」。在「个人口令」里分两遍录制同一句短语，建议 4–8 字、每遍不超过 2.5 秒。保存后试说可查看相似度，点「完成」后才触发拍照。默认阈值 80，可调 50–95。漏拍时调低，误触时调高。删除个人口令可恢复默认关键词。
-5. Mac 保存当前取景至 ~/Pictures/微镜 并复制图片。安卓显示端在 Android 10 及以上保存完整旋转画面至 Pictures/Loupe，复制相册 URI，粘贴目标需支持图片 URI。系统剪贴板的共享、同步与自动清除遵循设备设置。
+---
 
-个人模式使用本地 16 kHz 采样、语音分段、MFCC 与限带 DTW。只在应用私有目录保存两组特征，原始口令录音不落盘。分数表示声音相似度，不能用于身份认证。默认关键词使用 sherpa-onnx。个人模式卸载默认模型。预览复用图像与网络缓冲，积压时只保留最新帧并保留拍照标记。
+## 核心特性
 
-## 拍摄端节能
+- **局域网加密多屏直连**：拍摄手机通过 Noise 加密协议直连显示端，单台拍摄机最多记住 **8 台**显示端并同时推流，支持 Mac、iPad、安卓平板/手机和安卓电视，也保留 Mac USB / 无线 ADB 单屏通道。
+- **自动长焦微距与防反光**：根据逻辑后摄物理镜头能力和对焦距离自动在主摄与长焦间切换；提供曝光补偿（±3 EV）、金属/焊点**自动防反光**与曝光/白平衡锁定。
+- **H.264 硬件编解码与节能模式**：局域网支持 MediaCodec / VideoToolbox 全帧内 H.264 编解码（不兼容或旧屏加入时自动回退 JPEG），配合静止自动降帧、温控限帧、无人观看休眠、关闭本机预览与黑屏拍摄降低发热与耗电。
+- **本地语音快门与个人口令**：双手忙碌时直接语音拍照（默认「我要拍照」），支持纯本地录制个人口令（16 kHz MFCC + DTW，原始录音不落盘），自动保存到相册/图片目录并复制剪贴板。
+- **内置本地 MCP，让 AI 直接看见实物**：Mac 端内置本地 Unix Socket MCP 服务，授权 AI 客户端后可直接实时取帧、坐标点按对焦、切镜头与开关补光灯，辅助识别芯片丝印、排查焊点与检查 3D 打印层纹。
 
-在安卓拍摄端点「节能」。智能帧率、H.264 和无人观看休眠默认开启，关闭本机预览和黑屏拍摄按需使用。勾选项保存在本机，退出拍摄会恢复窗口亮度。
+## 平台支持
 
-- 静止约 3.2 秒后目标降到 8 FPS，检测到画面变化、手机触摸、远程控制、语音快门时恢复，最高 30 FPS。系统上报中度或电池达到 40℃ 时限制到 20 FPS，重度或 43℃ 时限制到 10 FPS，降温后分级恢复。相机按支持的帧率范围调节，输出另行限帧，实际帧率还取决于硬件与网络。局域网下 loupe_status 的 targetFps 是目标，Mac 界面显示实际刷新率。
-- 局域网首帧使用 JPEG。全部在线显示端声明支持后，拍摄端使用 MediaCodec 硬件编码，每帧独立携带 SPS、PPS 和 IDR，慢屏可以丢帧。旧屏加入、设备不兼容或解码失败时退回 JPEG。ADB 继续使用 JPEG。Apple 端通过 VideoToolbox 解码后转成 JPEG 复用取景和拍照逻辑，安卓端直接将解码后的 YUV 转换为位图。H.264 采用全帧内编码以支持多屏丢帧，实际功耗和带宽需要实测。
-- 「连接后关闭本机预览」停止向手机预览 Surface 输出，保留操作栏。轻触预览区可恢复。「黑屏拍摄」将当前窗口亮度降到 1%，用黑色覆盖层隐藏控件，轻触退出。需保持应用在前台，系统锁屏或切后台会停止采集。
-- 无显示端约 30 秒后释放相机与语音，保留连接监听。显示端重新连接或轻触可唤醒。重新打开相机会重置本次曝光控制。显示端定格仍算在线。
-- 本机运行 `javac -d out/check phone/PowerPolicy.java tests/PowerPolicyCheck.java && java -ea -cp out/check dev.cat.loupe.PowerPolicyCheck` 验证帧率和温度逻辑。运行 `bash android.sh` 后，通过 ANDROID_SERIAL 选定测试设备，执行 `bash tests/power/check.sh` 验证安卓硬编解码及 Mac 解码。该脚本安装独立测试包，只用合成图，退出时卸载。
-- 耗电对比需固定手机、光源、画面、亮度、镜头、在线显示端数量和网络，拔掉充电线，每组保持相近起始温度。用 `adb shell dumpsys battery` 记录开始与结束的 Charge counter、level、temperature，结合 Mac FPS 和 codec 对比相同时长。插电时的电量变化无法代表整机放电量。
+| 平台 | 角色 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| **Android 9+** | 拍摄端 / 显示端 | ✅ 已支持 | 同一个 APK，支持手机、平板与安卓电视（保存相册需 Android 10+） |
+| **macOS (Apple Silicon)** | 显示端 + MCP 服务 | ✅ 已支持 | Rust + Wry 原生窗口，内置本地 MCP 服务 |
+| **iPadOS 15+** | 原生显示端 | ✅ 已支持 | SwiftUI + Rust 核心 + VideoToolbox H.264 硬件解码 |
+| **Windows** | 显示端 | 🚧 规划中 | 计划基于 WebView2 提供桌面显示端 |
 
-## 曝光与金属反光
+## 获取方式：官方预编译包 vs 自行编译
 
-在 Mac 底部、安卓拍摄端或安卓显示端打开「曝光」。Mac 调整后实时生效，安卓点「应用」。旧拍摄端、离线、显示端定格时无法远程调节，灰色选项表示当前不可用。
+| 方式 | 入口 | 说明 |
+| --- | --- | --- |
+| **官方预编译包** | [微镜官网下载](https://weijing.zhengyyds.online/download/) | 已打包好的 macOS DMG、Android APK、iPad IPA，开箱即用；欢迎在 [爱发电](https://ifdian.net/a/catByCat) 支持我们 |
+| **源码自行编译** | 本仓库（`main` 分支） | 完整开源源码，按照下方说明自行构建即可免费使用，无任何限制 |
 
-- 曝光补偿按相机提供的步长调节，最大范围 ±3 EV。观察电路板时先对焦，再开启「自动防反光」。滑杆指定基准，Mac 的「当前补偿」显示相机请求值。
-- 自动模式在拍摄端取样整幅亮度，按高光比例逐步降低补偿，最多比基准低约 2 EV。亮斑消退后缓慢回升。传输画面额外提亮中间调，手机本地取景只体现相机曝光调整。仍有白斑时调整灯光角度。
-- 画面稳定后锁定曝光可暂停自动调节，解锁后恢复。白平衡锁定独立控制。点「重置」回到 0 EV 并关闭三项开关。设置在当前相机会话内有效，重新打开相机后恢复默认。
-- 运行 `node test-view.cjs`、`cargo test` 和 `javac -d out/check phone/Exposure.java tests/ExposureCheck.java && java -ea -cp out/check dev.cat.loupe.ExposureCheck` 验证控制和调节逻辑。实机用 `python3 test-mcp.py` 查看 exposure 状态。
+---
 
-## 自动微距与机型适配
+## 快速上手
 
-拍摄端、安卓显示端或 Mac 的镜头按钮可选择主摄、长焦、自动微距。可用时每次启动相机默认自动，手动选择在当前相机会话内生效。ORCA 可用 loupe_lens 的 auto、main、macro 切换，通过 loupe_status 的 autoMacro、macroRequested 和 activeLens 分辨策略、变焦请求和镜头反馈。局域网还传递 autoMacroAvailable，ADB 模式该值为 null，最终由手机判断是否支持。
+1. **同一局域网配对**：在显示端（Mac / iPad / 另一台安卓设备）打开「配对」展示二维码；拍摄手机进入「拍摄端 → 配对 → 扫描显示端二维码」，核对局域网地址后确认连接（邀请码 10 分钟内单次有效，连接后自动重连）。
+2. **对焦、放大与防反光**：点按手机或大屏画面指定对焦与测光点；Mac 端滚轮缩放 1–16×、拖动平移、空格定格；观察电路板或金属件时可在「曝光」面板开启「自动防反光」。
+3. **语音拍照**：在拍摄手机开启「手机语音」并授权麦克风，默认说「我要拍照」即可通知所有在线显示端保存图片并复制剪贴板；可在「个人口令」中录制自定义短语。
+4. **拍摄端节能**：点击「节能」可按需开启关闭本机预览、黑屏拍摄（轻触恢复），智能降帧、H.264 与无人观看 30 秒休眠默认启用。
 
-- Android 11 起，枚举逻辑后摄的物理镜头，依据焦距与传感器宽度估算视场比，并检查变焦范围。优先近摄能力好的长焦。使用相机报告的活动物理 ID 确认长焦。厂商可能因光照或距离限制保持主摄，此时界面提示未确认长焦。
-- 要启用自动切换，需要连续对焦、可用的距离标定和足够的长焦近摄能力。镜头切换后预留 1.1 秒稳定期。正常合焦后接近约 22 厘米并持续 0.7 秒尝试长焦，远离到约 31 厘米持续 0.95 秒切回。具体门槛按设备近摄上限调整。长焦持续失焦、距离丢失或无法确认物理镜头时恢复主摄，远离后再允许重试。扫码和点按锁焦期间暂停自动判断。
-- 不具备自动条件时保留手动镜头选项。未开放逻辑长焦、Android 9–10 或只有单摄时使用后摄常规预览。只支持独立相机 ID 的副摄、独立微距和超广角微距不在自动切换范围内。双输出从预览和 YUV 共同支持的尺寸中选择，最高 1080p，配置失败按 720p、VGA 像素上限降级。
+---
 
-## 本机构建
+## AI 接入（MCP）
 
-需要 macOS、Xcode 命令行工具、Rust stable、JDK 17、Android SDK platform 35、build-tools 35.0.0 和 NDK 27.2.12479018。默认 SDK 位于 ~/Library/Android/sdk。首次构建安卓需要本机 Android 调试签名，已有签名时请保留以便覆盖安装。
+微镜 Mac 端内置本地 MCP 服务，无需云端中转。先打开 Mac 版微镜并连接拍摄手机，再在支持 MCP 的 AI 客户端（如 Claude Desktop、Cursor、Orca 等）中添加以下配置：
+
+```json
+{
+  "mcpServers": {
+    "loupe": {
+      "command": "/Applications/微镜.app/Contents/MacOS/loupe",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+### 可用 MCP 工具
+
+| 工具名 | 作用 |
+| --- | --- |
+| `loupe_frame` | 获取与 Mac 当前预览旋转方向一致的实时全幅 JPEG（默认旋转 180°，不受定格/缩放影响） |
+| `loupe_focus` | 按归一化坐标 `x, y ∈ [0, 1]`（以 `loupe_frame` 左上角为原点）控制手机点按对焦 |
+| `loupe_lens` | 切换镜头模式：`auto`（自动微距）/ `main`（主摄）/ `macro`（长焦） |
+| `loupe_light` | 开关手机补光灯（`on: true / false`） |
+| `loupe_status` | 查询连接状态、旋转角度、镜头反馈、曝光状态与目标帧率 |
+
+> 隐私提示：MCP 仅通过本机私有套接字（`~/Library/Caches/dev.cat.loupe/mcp.sock`）通信，关闭微镜后立即停止。请仅在可信的本地 AI 客户端中注册。
+
+---
+
+## 从源码构建
+
+### 环境要求
+
+- **macOS**：macOS + Xcode 命令行工具 + Rust stable
+- **Android**：JDK 17 + Android SDK (`platforms;android-35`、`build-tools;35.0.0`、`ndk;27.2.12479018`) + Rust Android targets
+- **iPad**：macOS + Xcode + `xcodegen` + Rust iOS targets（详见 [ipad/README.md](ipad/README.md)）
+
+### 构建步骤
 
 ```sh
+# 1. 安装 Rust Android 编译目标
 rustup target add aarch64-linux-android armv7-linux-androideabi
+
+# 2. 首次构建 Android 时生成本地调试签名（已有请保留以便覆盖安装）
 mkdir -p ~/.android
 if [ ! -e ~/.android/debug.keystore ]; then
   keytool -genkeypair -keystore ~/.android/debug.keystore -alias androiddebugkey \
     -storepass android -keypass android -dname 'CN=Android Debug' -keyalg RSA -validity 10000
 fi
+
+# 3. 编译 macOS 与 Android 安装包
 bash mac.sh
 bash android.sh
+
+# 4. 安装到本机与安卓设备
 ditto out/微镜.app ~/Applications/微镜.app
 adb -d install -r out/Loupe.apk
 ```
 
-`mac.sh` 会同时生成 `out/微镜.app` 与 `out/Loupe-<版本>-macOS-<架构>.dmg`（及 `.sha256`），使用本地临时签名。安卓为 ARM64 和 ARMv7 调试签名包，最低 Android 9。dependencies.sh 下载并校验 sherpa-onnx、WenetSpeech KWS 模型、ZXing 和 Kotlin。构建产物、模型、签名与设备数据均不入库。
+- `mac.sh` 会输出 `out/微镜.app` 与 `out/Loupe-<版本>-macOS-<架构>.dmg`（及 `.sha256`）。
+- `android.sh` 会调用 `dependencies.sh` 自动下载并校验 ZXing、sherpa-onnx、WenetSpeech KWS 模型与 Kotlin 库，输出 ARM64 + ARMv7 双架构 `out/Loupe.apk`。
 
-## 官方预编译包
+### 运行自动化测试
 
-本仓库为微镜开源源码，支持自行编译 macOS、Android 与 iPad 版本。如需直接下载签名打包好的安装包，请访问 [微镜官网](https://weijing.zhengyyds.online/)。
+```sh
+cargo test --locked --bin loupe
+cargo test --manifest-path ipad/core/Cargo.toml --locked -- --test-threads=1
+node test-view.cjs
+
+mkdir -p out/unit
+javac -d out/unit phone/AutoLens.java tests/AutoLensCheck.java && java -cp out/unit dev.cat.loupe.AutoLensCheck
+javac -d out/unit phone/Exposure.java tests/ExposureCheck.java && java -ea -cp out/unit dev.cat.loupe.ExposureCheck
+javac -d out/unit phone/PowerPolicy.java tests/PowerPolicyCheck.java && java -ea -cp out/unit dev.cat.loupe.PowerPolicyCheck
+```
+
+---
+
+## 支持我们
+
+如果微镜帮到了你的手工、焊接、3D 打印或日常开发，欢迎通过 **[爱发电 · 支持我们](https://ifdian.net/a/catByCat)** 赞助项目持续维护与跨平台适配（包括即将推进的 Windows 客户端）。
 
 ## 开源协议
 
@@ -71,22 +133,3 @@ adb -d install -r out/Loupe.apk
 - **强传染性 (Copyleft)**：如果你修改了本软件并对外分发，必须在 GPL-3.0 协议下公开你的全部修改源码。
 - **禁止闭源倒卖**：严禁将本软件或其衍生作品闭源打包销售。
 - **贡献说明**：向本仓库提交 Pull Request 即表示你同意作者将其同时合入开源版与官方预编译发行版。
-
-## ORCA 和验证
-
-Mac 0.7.1 起，loupe_frame 返回与 Mac 当前旋转方向一致的实时全幅 JPEG，默认旋转 180°。窗口定格、缩放和平移不影响实时取帧。loupe_status 的 rotationDegrees 表示顺时针旋转角度。loupe_focus 的归一化坐标直接对应这张图片，左上角 (0,0)，右下角 (1,1)。改变方向后请重新取帧。一机多屏需要安卓拍摄端 0.8 或更新版本。
-
-MCP 客户端命令指向安装目录内的 微镜.app/Contents/MacOS/loupe，参数为 --mcp。先打开微镜再连接。应用退出后本地套接字服务停止。授权客户端可读取实时画面并控制镜头，请仅在可信客户端注册。
-
-```sh
-cargo test --bin loupe
-node test-view.cjs
-mkdir -p out/unit
-javac -d out/unit phone/AutoLens.java tests/AutoLensCheck.java
-java -cp out/unit dev.cat.loupe.AutoLensCheck
-bash tests/match.sh
-python3 test-mcp.py --live
-adb -d shell dumpsys meminfo dev.cat.loupe
-```
-
-语音回归使用 macOS Tingting 语音与 ffmpeg 生成本机样本。MCP 实测要求 ORCA 已配置 loupe 且手机正在推流，会请求对焦。另加 --lenses 会切换镜头并恢复自动，只在支持自动微距的手机上运行。tests/build.sh 仅用于独立的 Android instrumentation 测试，配对测试应在没有现有配对的专用设备上运行。tests/screen.py 依赖 cargo build --release --example pattern 和上述脚本生成的测试图。测试文件不得加入交付包。

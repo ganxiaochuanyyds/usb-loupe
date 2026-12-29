@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: WebView & Android Unit Tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Run WebView JS and Java unit tests
+        run: |
+          node test-view.cjs
+          mkdir -p out/unit
+          javac -d out/unit phone/AutoLens.java tests/AutoLensCheck.java
+          java -cp out/unit dev.cat.loupe.AutoLensCheck
+          javac -d out/unit phone/Exposure.java tests/ExposureCheck.java
+          java -ea -cp out/unit dev.cat.loupe.ExposureCheck
+          javac -d out/unit phone/PowerPolicy.java tests/PowerPolicyCheck.java
+          java -ea -cp out/unit dev.cat.loupe.PowerPolicyCheck
+
+  rust-android:
+    name: Rust Android Targets Check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Android Rust library targets
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          cargo check --locked --lib --target aarch64-linux-android --target armv7-linux-androideabi
+
+  rust-macos-ipad:
+    name: macOS & iPad Core Tests
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run macOS Rust unit tests
+        run: cargo test --locked --bin loupe
+      - name: Run iPad core Rust unit tests
+        run: cargo test --manifest-path ipad/core/Cargo.toml --locked -- --test-threads=1
