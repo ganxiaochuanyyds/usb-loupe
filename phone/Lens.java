@@ -64,8 +64,8 @@ public class Lens extends Activity implements SurfaceHolder.Callback {
   volatile int wakeCommand = -1, desiredRate = 30;
   volatile boolean avcActive;
   AvcEncoder avc;
-  boolean previewTarget = true, rangeFailed;
-  int appliedRate;
+  boolean previewTarget = true, rangeFailed, fpsSessionKey;
+  android.util.Range<Integer> appliedRange;
 
   @Override
   public boolean dispatchTouchEvent(MotionEvent event) {
@@ -73,10 +73,38 @@ public class Lens extends Activity implements SurfaceHolder.Callback {
     return super.dispatchTouchEvent(event);
   }
 
+  static boolean isFpsSessionKey(CameraCharacteristics c) {
+    if (Build.VERSION.SDK_INT < 28 || c == null) return false;
+    List<CaptureRequest.Key<?>> keys = c.getAvailableSessionKeys();
+    return keys != null && keys.contains(CONTROL_AE_TARGET_FPS_RANGE);
+  }
+
+  static android.util.Range<Integer> chooseFpsRange(
+      android.util.Range<Integer>[] choices, int rate) {
+    android.util.Range<Integer> best = null;
+    int score = Integer.MAX_VALUE;
+    if (choices != null)
+      for (android.util.Range<Integer> r : choices) {
+        int diff = Math.abs(r.getUpper() - rate) * 100 + r.getLower();
+        if (diff < score) {
+          score = diff;
+          best = r;
+        }
+      }
+    return best;
+  }
+
   void updateStream(boolean show) {
     if (session == null) return;
     int rate = scanning ? 30 : desiredRate;
-    if (show == previewTarget && appliedRate == rate) return;
+    android.util.Range<Integer> next =
+        fpsSessionKey || rangeFailed
+            ? appliedRange
+            : chooseFpsRange(
+                info.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES), rate);
+    boolean rangeChanged =
+        !fpsSessionKey && !rangeFailed && next != null && !next.equals(appliedRange);
+    if (show == previewTarget && !rangeChanged) return;
     try {
       if (show != previewTarget) {
         Surface surface = view.getHolder().getSurface();
@@ -84,27 +112,18 @@ public class Lens extends Activity implements SurfaceHolder.Callback {
         else req.removeTarget(surface);
         previewTarget = show;
       }
-      if (!rangeFailed) {
-        android.util.Range<Integer>[] choices =
-            info.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
-        android.util.Range<Integer> best = null;
-        int score = Integer.MAX_VALUE;
-        if (choices != null)
-          for (android.util.Range<Integer> r : choices) {
-            int diff = Math.abs(r.getUpper() - rate) * 100 + r.getLower();
-            if (diff < score) {
-              score = diff;
-              best = r;
-            }
-          }
-        if (best != null) req.set(CONTROL_AE_TARGET_FPS_RANGE, best);
+      if (rangeChanged) {
+        boolean lowering = appliedRange != null && next.getUpper() < appliedRange.getUpper();
+        req.set(CONTROL_AE_TARGET_FPS_RANGE, next);
+        appliedRange = next;
+        if (lowering && policy != null)
+          policy.suppressMotion(SystemClock.elapsedRealtime() + 600);
       }
-      appliedRate = rate;
       repeat();
     } catch (Exception e) {
       Log.w("Loupe", "FPS fallback", e);
       rangeFailed = true;
-      appliedRate = rate;
+      appliedRange = null;
       try {
         req.set(CONTROL_AE_TARGET_FPS_RANGE, null);
         repeat();
@@ -506,7 +525,8 @@ public class Lens extends Activity implements SurfaceHolder.Callback {
               try {
                 previewTarget = true;
                 rangeFailed = false;
-                appliedRate = 0;
+                fpsSessionKey = isFpsSessionKey(info);
+                appliedRange = null;
                 desiredRate = 30;
                 policy = new PowerPolicy();
                 policy.interact(SystemClock.elapsedRealtime());
@@ -517,6 +537,12 @@ public class Lens extends Activity implements SurfaceHolder.Callback {
                 reader.setOnImageAvailableListener(im -> send(im, g), encode);
                 Surface a = view.getHolder().getSurface(), b = reader.getSurface();
                 req = c.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+                Log.i(
+                    "Loupe",
+                    "fpsSessionKey="
+                        + fpsSessionKey
+                        + " defaultFps="
+                        + req.get(CONTROL_AE_TARGET_FPS_RANGE));
                 req.addTarget(a);
                 req.addTarget(b);
                 c.createCaptureSession(
@@ -601,7 +627,10 @@ public class Lens extends Activity implements SurfaceHolder.Callback {
           if (s != session || !Objects.equals(request.getTag(), afId)) return;
           String id = result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID);
           if (id != null && !id.equals(physical)) {
+            boolean hadPhysical = !physical.isEmpty();
             physical = id;
+            if (hadPhysical && policy != null)
+              policy.suppressMotion(SystemClock.elapsedRealtime() + 600);
             Log.i(
                 "Loupe", "active=" + id + " focal=" + result.get(CaptureResult.LENS_FOCAL_LENGTH));
           }

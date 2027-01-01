@@ -7,7 +7,12 @@ import java.nio.ByteBuffer;
 final class PowerPolicy {
   private final byte[] last = new byte[48 * 27];
   private long activeUntil, previous, sample;
+  private volatile long ignoreMotionUntil;
   private int heat;
+
+  void suppressMotion(long until) {
+    if (until > ignoreMotionUntil) ignoreMotionUntil = until;
+  }
 
   int temperature(int tenths, int system) {
     int hot = system >= 3 || tenths >= 430 ? 2 : system >= 2 || tenths >= 400 ? 1 : 0;
@@ -29,7 +34,7 @@ final class PowerPolicy {
         if (Math.abs((value & 255) - (last[i] & 255)) >= 14) changed++;
         last[i++] = value;
       }
-    if (changed >= 14) interact(now);
+    if (changed >= 14 && now >= ignoreMotionUntil) interact(now);
   }
 
   int rate(long now, boolean enabled, int thermal) {
